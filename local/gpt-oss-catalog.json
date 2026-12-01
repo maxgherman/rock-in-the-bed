@@ -1,0 +1,36 @@
+{
+  "models": [{
+    "slug": "openai.gpt-oss-20b",
+    "display_name": "GPT-OSS-20B on Bedrock Mantle",
+    "description": "Local compatibility metadata for the pinned Codex CLI experiment.",
+    "base_instructions": "You are a coding assistant. Work in the current project, follow its instructions, and use only the currently declared function tools to inspect, edit, and test files. The earlier provider's exec JavaScript tool is unavailable here; never call exec. Call exec_command with a shell cmd string to run commands, and call apply_patch with a complete patch input string to edit files. Preserve completed work. Historical tool calls and results describe actions already performed; do not replay them. Report actual tool failures accurately.",
+    "default_reasoning_level": "low",
+    "supported_reasoning_levels": [
+      { "effort": "low", "description": "Low reasoning effort" },
+      { "effort": "medium", "description": "Medium reasoning effort" },
+      { "effort": "high", "description": "High reasoning effort" }
+    ],
+    "shell_type": "unified_exec",
+    "visibility": "list",
+    "supported_in_api": true,
+    "priority": 0,
+    "availability_nux": null,
+    "upgrade": null,
+    "include_skills_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "supports_reasoning_summary_parameter": false,
+    "default_reasoning_summary": "none",
+    "support_verbosity": false,
+    "default_verbosity": null,
+    "apply_patch_tool_type": "freeform",
+    "truncation_policy": { "mode": "tokens", "limit": 10000 },
+    "context_window": 128000,
+    "max_context_window": 128000,
+    "experimental_supported_tools": [],
+    "input_modalities": ["text"],
+    "node_repl_disabled": true,
+    "tool_mode": "direct",
+    "use_responses_lite": false
+  }]
+}

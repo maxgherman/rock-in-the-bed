@@ -1,0 +1,634 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private one-job ECS Fargate worker for rock-in-the-bed; deploy only in us-east-1 after review. No service or inbound API.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "SubnetA": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "SubnetB": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "ContainerImage": {
+      "Type": "String",
+      "AllowedPattern": "[0-9]{12}\\.dkr\\.ecr\\.us-east-1\\.amazonaws\\.com/[a-z0-9][a-z0-9/_.-]*@sha256:[a-f0-9]{64}"
+    },
+    "ImageRepositoryArn": {
+      "Type": "String",
+      "AllowedPattern": "arn:aws:ecr:us-east-1:[0-9]{12}:repository/[a-z0-9][a-z0-9/_.-]*"
+    },
+    "InputBucket": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
+    },
+    "CodexLoginSecretArn": {
+      "Type": "String",
+      "AllowedPattern": "arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+"
+    }
+  },
+  "Rules": {
+    "SubnetsMatchVpc": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::EachMemberEquals": [
+              {
+                "Fn::ValueOfAll": [
+                  "AWS::EC2::Subnet::Id",
+                  "VpcId"
+                ]
+              },
+              {
+                "Ref": "VpcId"
+              }
+            ]
+          },
+          "AssertDescription": "Both subnets must belong to the selected VPC"
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "SubnetA"
+                  },
+                  {
+                    "Ref": "SubnetB"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Choose distinct subnets in two Availability Zones"
+        }
+      ]
+    },
+    "SupportedRegion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "AWS::Region"
+              },
+              "us-east-1"
+            ]
+          },
+          "AssertDescription": "The pinned model and worker require us-east-1"
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "Cluster": {
+      "Type": "AWS::ECS::Cluster",
+      "Properties": {
+        "ClusterSettings": [
+          {
+            "Name": "containerInsights",
+            "Value": "disabled"
+          }
+        ]
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/ecs/${AWS::StackName}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "WorkerSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "No inbound traffic; HTTPS egress for OpenAI and AWS APIs",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ]
+      }
+    },
+    "StorageSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "NFS only from worker tasks",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 2049,
+            "ToPort": 2049,
+            "SourceSecurityGroupId": {
+              "Ref": "WorkerSecurityGroup"
+            }
+          }
+        ],
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "127.0.0.1/32"
+          }
+        ]
+      }
+    },
+    "WorkerNfsEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "WorkerSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 2049,
+        "ToPort": 2049,
+        "DestinationSecurityGroupId": {
+          "Ref": "StorageSecurityGroup"
+        }
+      }
+    },
+    "TaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "State": {
+      "Type": "AWS::EFS::FileSystem",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Encrypted": true,
+        "BackupPolicy": {
+          "Status": "ENABLED"
+        },
+        "FileSystemPolicy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "RequireTLS",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "elasticfilesystem:Client*",
+              "Resource": "*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "StateAccessPoint": {
+      "Type": "AWS::EFS::AccessPoint",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "FileSystemId": {
+          "Ref": "State"
+        },
+        "PosixUser": {
+          "Uid": "1000",
+          "Gid": "1000"
+        },
+        "RootDirectory": {
+          "Path": "/rock-in-the-bed",
+          "CreationInfo": {
+            "OwnerUid": "1000",
+            "OwnerGid": "1000",
+            "Permissions": "0700"
+          }
+        }
+      }
+    },
+    "MountA": {
+      "Type": "AWS::EFS::MountTarget",
+      "Properties": {
+        "FileSystemId": {
+          "Ref": "State"
+        },
+        "SubnetId": {
+          "Ref": "SubnetA"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "StorageSecurityGroup"
+          }
+        ]
+      }
+    },
+    "MountB": {
+      "Type": "AWS::EFS::MountTarget",
+      "Properties": {
+        "FileSystemId": {
+          "Ref": "State"
+        },
+        "SubnetId": {
+          "Ref": "SubnetB"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "StorageSecurityGroup"
+          }
+        ]
+      }
+    },
+    "ExecutionPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "ExecutionPolicy",
+        "Roles": [
+          {
+            "Ref": "ExecutionRole"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EcrLogin",
+              "Effect": "Allow",
+              "Action": "ecr:GetAuthorizationToken",
+              "Resource": "*"
+            },
+            {
+              "Sid": "PullPinnedImage",
+              "Effect": "Allow",
+              "Action": [
+                "ecr:BatchCheckLayerAvailability",
+                "ecr:GetDownloadUrlForLayer",
+                "ecr:BatchGetImage"
+              ],
+              "Resource": {
+                "Ref": "ImageRepositoryArn"
+              }
+            },
+            {
+              "Sid": "OperationalLogs",
+              "Effect": "Allow",
+              "Action": [
+                "logs:CreateLogStream",
+                "logs:PutLogEvents"
+              ],
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/${AWS::StackName}:log-stream:*"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "TaskPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "TaskPolicy",
+        "Roles": [
+          {
+            "Ref": "TaskRole"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "ReadVersionedInputs",
+              "Effect": "Allow",
+              "Action": "s3:GetObjectVersion",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:s3:::${InputBucket}/inputs/*"
+              }
+            },
+            {
+              "Sid": "ReadPersonalLogin",
+              "Effect": "Allow",
+              "Action": "secretsmanager:GetSecretValue",
+              "Resource": {
+                "Ref": "CodexLoginSecretArn"
+              }
+            },
+            {
+              "Sid": "PersistentState",
+              "Effect": "Allow",
+              "Action": [
+                "elasticfilesystem:ClientMount",
+                "elasticfilesystem:ClientWrite"
+              ],
+              "Resource": {
+                "Fn::GetAtt": [
+                  "State",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "StringEquals": {
+                  "elasticfilesystem:AccessPointArn": {
+                    "Fn::GetAtt": [
+                      "StateAccessPoint",
+                      "Arn"
+                    ]
+                  }
+                },
+                "Bool": {
+                  "aws:SecureTransport": "true"
+                }
+              }
+            },
+            {
+              "Sid": "GptOssMantleOnly",
+              "Effect": "Allow",
+              "Action": "bedrock-mantle:CreateInference",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:bedrock-mantle:us-east-1:${AWS::AccountId}:project/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "bedrock-mantle:Model": "openai.gpt-oss-20b",
+                  "aws:RequestedRegion": "us-east-1"
+                }
+              }
+            },
+            {
+              "Sid": "MantleProjectMetadata",
+              "Effect": "Allow",
+              "Action": [
+                "bedrock-mantle:GetProject"
+              ],
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:bedrock-mantle:us-east-1:${AWS::AccountId}:project/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "us-east-1"
+                }
+              }
+            },
+            {
+              "Sid": "ModelAvailability",
+              "Effect": "Allow",
+              "Action": "bedrock:GetFoundationModelAvailability",
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "us-east-1"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Worker": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "DependsOn": [
+        "TaskPolicy",
+        "ExecutionPolicy",
+        "MountA",
+        "MountB"
+      ],
+      "Properties": {
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "2048",
+        "Memory": "4096",
+        "RuntimePlatform": {
+          "CpuArchitecture": "X86_64",
+          "OperatingSystemFamily": "LINUX"
+        },
+        "EphemeralStorage": {
+          "SizeInGiB": 40
+        },
+        "TaskRoleArn": {
+          "Fn::GetAtt": [
+            "TaskRole",
+            "Arn"
+          ]
+        },
+        "ExecutionRoleArn": {
+          "Fn::GetAtt": [
+            "ExecutionRole",
+            "Arn"
+          ]
+        },
+        "Volumes": [
+          {
+            "Name": "state",
+            "EFSVolumeConfiguration": {
+              "FilesystemId": {
+                "Ref": "State"
+              },
+              "RootDirectory": "/",
+              "TransitEncryption": "ENABLED",
+              "AuthorizationConfig": {
+                "AccessPointId": {
+                  "Ref": "StateAccessPoint"
+                },
+                "IAM": "ENABLED"
+              }
+            }
+          },
+          {
+            "Name": "scratch"
+          },
+          {
+            "Name": "tmp"
+          }
+        ],
+        "ContainerDefinitions": [
+          {
+            "Name": "worker",
+            "Image": {
+              "Ref": "ContainerImage"
+            },
+            "Essential": true,
+            "User": "1000:1000",
+            "ReadonlyRootFilesystem": true,
+            "StopTimeout": 120,
+            "LinuxParameters": {
+              "InitProcessEnabled": true,
+              "Capabilities": {
+                "Drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "Command": [
+              "cloud"
+            ],
+            "MountPoints": [
+              {
+                "SourceVolume": "state",
+                "ContainerPath": "/data",
+                "ReadOnly": false
+              },
+              {
+                "SourceVolume": "scratch",
+                "ContainerPath": "/scratch",
+                "ReadOnly": false
+              },
+              {
+                "SourceVolume": "tmp",
+                "ContainerPath": "/tmp",
+                "ReadOnly": false
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "ROCK_INPUT_BUCKET",
+                "Value": {
+                  "Ref": "InputBucket"
+                }
+              },
+              {
+                "Name": "ROCK_CODEX_SECRET_ARN",
+                "Value": {
+                  "Ref": "CodexLoginSecretArn"
+                }
+              },
+              {
+                "Name": "ROCK_CLOUD_ROOT",
+                "Value": "/data/jobs"
+              },
+              {
+                "Name": "ROCK_SCRATCH_ROOT",
+                "Value": "/scratch"
+              },
+              {
+                "Name": "ROCK_CONTAINER_NETWORK",
+                "Value": "awsvpc"
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "worker",
+                "mode": "non-blocking",
+                "max-buffer-size": "4m"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "ClusterArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Cluster",
+          "Arn"
+        ]
+      }
+    },
+    "TaskDefinitionArn": {
+      "Value": {
+        "Ref": "Worker"
+      }
+    },
+    "WorkerSecurityGroupId": {
+      "Value": {
+        "Ref": "WorkerSecurityGroup"
+      }
+    },
+    "StateFileSystemId": {
+      "Value": {
+        "Ref": "State"
+      }
+    },
+    "StateAccessPointId": {
+      "Value": {
+        "Ref": "StateAccessPoint"
+      }
+    },
+    "LogGroupName": {
+      "Value": {
+        "Ref": "Logs"
+      }
+    },
+    "TaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "TaskRole",
+          "Arn"
+        ]
+      }
+    }
+  }
+}

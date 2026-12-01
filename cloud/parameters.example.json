@@ -1,0 +1,30 @@
+[
+  {
+    "ParameterKey": "VpcId",
+    "ParameterValue": "vpc-00000000000000000"
+  },
+  {
+    "ParameterKey": "SubnetA",
+    "ParameterValue": "subnet-00000000000000000"
+  },
+  {
+    "ParameterKey": "SubnetB",
+    "ParameterValue": "subnet-11111111111111111"
+  },
+  {
+    "ParameterKey": "ContainerImage",
+    "ParameterValue": "111111111111.dkr.ecr.us-east-1.amazonaws.com/REPLACE_REPOSITORY@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+    "ParameterKey": "ImageRepositoryArn",
+    "ParameterValue": "arn:aws:ecr:us-east-1:111111111111:repository/REPLACE_REPOSITORY"
+  },
+  {
+    "ParameterKey": "InputBucket",
+    "ParameterValue": "replace-with-bootstrap-input-bucket"
+  },
+  {
+    "ParameterKey": "CodexLoginSecretArn",
+    "ParameterValue": "arn:aws:secretsmanager:us-east-1:111111111111:secret:REPLACE_LOGIN_SECRET"
+  }
+]

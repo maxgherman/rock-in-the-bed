@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "jobId": "example-001",
+  "source": {
+    "key": "inputs/repos/example-001.bundle",
+    "versionId": "REPLACE_WITH_BUNDLE_VERSION",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "prompt": "Fix the failing tests and explain the changes.",
+  "check": "npm test",
+  "timeoutSeconds": 900,
+  "maxRuntimeSeconds": 3600,
+  "budget": {
+    "maxRequests": 8,
+    "maxOutputTokens": 4096,
+    "maxUsd": 1,
+    "inputUsdPerMillion": 1,
+    "outputUsdPerMillion": 1
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "rock-in-the-bed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "task": "node local/task.mjs",
+    "continuity": "node local/continuity.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@openai/codex": "0.171.0"
+  }
+}

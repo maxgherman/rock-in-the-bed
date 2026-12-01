@@ -1,0 +1,11 @@
+{
+  "clusterArn": "arn:aws:ecs:us-east-1:111111111111:cluster/REPLACE_CLUSTER",
+  "taskDefinitionArn": "arn:aws:ecs:us-east-1:111111111111:task-definition/REPLACE_WORKER:1",
+  "subnetIds": [
+    "subnet-00000000000000000"
+  ],
+  "securityGroupId": "sg-00000000000000000",
+  "assignPublicIp": "DISABLED",
+  "jobKey": "inputs/jobs/example-001.json",
+  "jobVersion": "REPLACE_WITH_MANIFEST_VERSION"
+}
